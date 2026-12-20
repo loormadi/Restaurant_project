@@ -43,6 +43,17 @@ on employee.id = employee_position.employee_id
 inner join `position`
 on employee_position.position_id = `position`.id;
 
+-- w concat
+SELECT
+    CONCAT(employee.first_name, ' ', employee.last_name) AS employee_name,
+    GROUP_CONCAT(`position`.name SEPARATOR ', ') AS positions
+FROM employee
+JOIN employee_position
+    ON employee.id = employee_position.employee_id
+JOIN `position`
+    ON employee_position.position_id = `position`.id
+GROUP BY employee.id, employee.first_name, employee.last_name;
+
 
 ALTER TABLE `position`
 ADD CONSTRAINT unique_position_name UNIQUE (name);
@@ -68,27 +79,59 @@ on employee.location_id = location.id
 order by shift.date asc,
 shift.start_time asc;
 
+-- w concat
+select
+concat(employee.first_name, ' ', employee.last_name) as employee_name,
+concat(shift.date, ', ', shift.start_time, ' - ', shift.end_time, ', ', `position`.name) as shift_details
+from employee
+join employee_position
+on employee.id = employee_position.employee_id
+join `position`
+on employee_position.position_id = position.id
+join shift
+on employee_position.id = shift.employee_position_id
+order by shift.start_time;
+
+
 -- every location w its emp count, including locations w no emps
 select location.name, 
 count(employee.id) as employee_count
 from location
 left join employee
 on location.id = employee.location_id
-group by location.id, location.name
+group by location.id
 order by location.id;
 
 -- emps who have no assigned shifts
+EXPLAIN ANALYZE
 select 
 employee.id,
 concat(employee.first_name, ' ', employee.last_name) as employee_name
 from employee
 where not exists(
-select *
+select 1 # fix performance issue 
 from employee_position
 join shift
 on employee_position.id = shift.employee_position_id
 where employee_position.employee_id = employee.id
 );
+
+
+EXPLAIN ANALYZE
+SELECT
+    employee.id,
+    CONCAT(employee.first_name, ' ', employee.last_name) AS employee_name
+FROM employee
+LEFT JOIN employee_position
+    ON employee.id = employee_position.employee_id
+LEFT JOIN shift
+    ON employee_position.id = shift.employee_position_id
+GROUP BY employee.id
+HAVING COUNT(shift.id) = 0;
+
+
+SHOW INDEX FROM employee_position;
+SHOW INDEX FROM shift;
 
 -- num of qualified emps per position
 select 
@@ -97,19 +140,24 @@ count(employee_position.employee_id) as qualified_employees
 from `position`
 left join employee_position
 on `position`.id = employee_position.position_id
-group by position.id, position.name
+group by position.id
 order by position.id;
 
 -- total scheduled working hours per emp
 select
 concat(employee.first_name, ' ', employee.last_name) as employee_name,
-coalesce(sum(timestampdiff(hour, shift.start_time, shift.end_time)), 0) as total_hours
+coalesce( # returns first non null value
+     sum(
+         timestampdiff(hour, shift.start_time, shift.end_time)
+     ),
+	 0
+ ) as total_hours
 from employee
 left join employee_position
 on employee.id = employee_position.employee_id
 left join shift
 on employee_position.id = shift.employee_position_id
-group by employee.id, employee.first_name, employee.last_name
+group by employee.id
 order by total_hours desc;
 
 -- location w more than two emps
@@ -119,7 +167,7 @@ count(employee.id) as employee_count
 from location
 left join employee
 on location.id = employee.location_id
-group by location.id, location.name
+group by location.id
 having count(employee.id) > 2;
 
 -- calc total labor cost per location
@@ -138,7 +186,7 @@ left join shift
 on employee_position.id = shift.employee_position_id
 left join `position`
 on employee_position.position_id = position.id
-group by location.id, location.name
+group by location.id
 order by location.id;
 
 -- emp w the highest total scheduled hours
@@ -150,6 +198,6 @@ left join employee_position
 on employee.id = employee_position.employee_id
 left join shift
 on employee_position.id = shift.employee_position_id
-group by employee.id, employee.first_name, employee.last_name
+group by employee.id
 order by total_hours desc
 limit 1;
